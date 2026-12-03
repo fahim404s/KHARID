@@ -213,28 +213,43 @@ const KHARID_SUPABASE_URL='https://dfivfpjkkorttvrbvakv.supabase.co';
 const KHARID_SUPABASE_KEY='sb_publishable_aigjB8eyynLBU4z9kFuKdg_PCzDutp7';
 const KHARID_CLOUD_TABLE='kharid_shared';
 const KHARID_SHARED_ID='family';
-let kharidCloudPulling=false, kharidCloudLastAt='', kharidCloudTimer=null;
+const KHARID_CLOUD_DIRTY_KEY='kharid-cloud-pending-v1';
+let kharidCloudPulling=false, kharidCloudLastAt='', kharidCloudTimer=null, kharidCloudPushing=false;
 async function kharidCloudRequest(method, body=null, query=''){
  const response=await fetch(KHARID_SUPABASE_URL+'/rest/v1/'+KHARID_CLOUD_TABLE+query,{
   method,headers:{'apikey':KHARID_SUPABASE_KEY,'Authorization':'Bearer '+KHARID_SUPABASE_KEY,
    'Content-Type':'application/json','Prefer':method==='POST'?'resolution=merge-duplicates,return=minimal':'return=representation'},
   ...(body?{body:JSON.stringify(body)}:{})
  });
- if(!response.ok) throw new Error('Supabase '+response.status+' '+(await response.text()).slice(0,250));
+ if(!response.ok) throw new Error('Supabase '+response.status+' '+(await response.text()).slice(0,300));
  return method==='GET'?response.json():null;
 }
 async function kharidCloudPush(){
- if(kharidCloudPulling)return;
+ if(kharidCloudPulling||kharidCloudPushing)return;
+ kharidCloudPushing=true;
  try{
   const payload={items:await allItems(),shopping};
-  await kharidCloudRequest('POST',{id:KHARID_SHARED_ID,payload,updated_at:new Date().toISOString()},'?on_conflict=id');
-  kharidCloudLastAt=new Date().toISOString();
+  const stamp=new Date().toISOString();
+  await kharidCloudRequest('POST',{id:KHARID_SHARED_ID,payload,updated_at:stamp},'?on_conflict=id');
+  kharidCloudLastAt=stamp;
+  localStorage.removeItem(KHARID_CLOUD_DIRTY_KEY);
   const badge=$('cloudStatus');if(badge)badge.textContent='ذخیره آنلاین شد';
- }catch(err){console.warn('KHARID cloud save:',err);const badge=$('cloudStatus');if(badge)badge.textContent='اتصال آنلاین برقرار نیست؛ اطلاعات محلی محفوظ است'}
+ }catch(err){
+  console.error('KHARID cloud save:',err);
+  const badge=$('cloudStatus');if(badge)badge.textContent='ذخیره آنلاین ناموفق؛ تغییرات در این دستگاه محفوظ است';
+ }finally{kharidCloudPushing=false}
 }
-function kharidCloudSchedule(){clearTimeout(kharidCloudTimer);kharidCloudTimer=setTimeout(kharidCloudPush,650)}
+function kharidCloudSchedule(){
+ localStorage.setItem(KHARID_CLOUD_DIRTY_KEY,'1');
+ clearTimeout(kharidCloudTimer);
+ kharidCloudTimer=setTimeout(kharidCloudPush,400);
+}
 async function kharidCloudPull(force=false){
- if(kharidCloudPulling)return;
+ if(kharidCloudPulling||kharidCloudPushing)return;
+ // Never replace a locally edited list with an older cloud snapshot.
+ if(localStorage.getItem(KHARID_CLOUD_DIRTY_KEY)==='1'){
+  await kharidCloudPush();return;
+ }
  kharidCloudPulling=true;
  try{
   const rows=await kharidCloudRequest('GET',null,'?id=eq.'+encodeURIComponent(KHARID_SHARED_ID)+'&select=payload,updated_at&limit=1');
@@ -252,7 +267,7 @@ async function kharidCloudPull(force=false){
    }
   }
   const badge=$('cloudStatus');if(badge)badge.textContent='همگام‌سازی آنلاین فعال';
- }catch(err){console.warn('KHARID cloud load:',err);const badge=$('cloudStatus');if(badge)badge.textContent='حالت محلی؛ اتصال آنلاین نیاز به تنظیم دارد'}
+ }catch(err){console.warn('KHARID cloud load:',err);const badge=$('cloudStatus');if(badge)badge.textContent='اتصال Supabase ناموفق؛ اطلاعات محلی محفوظ است'}
  finally{kharidCloudPulling=false}
 }
 
@@ -452,6 +467,6 @@ async function seedCatalog(){
  localStorage.setItem('visual-shopping-catalog-v1','done');
  return BUILTIN_CATALOG.length;
 }
-(async()=>{try{db=await openDB();shopping=JSON.parse(localStorage.getItem('visual-shopping-list')||'{}');await kharidCloudPull(true);const added=await seedCatalog();await ensureGenericCategories();await refresh();$('tileSize').dispatchEvent(new Event('change'));if(added)toast(added+' norske varer ble lagt til');await kharidCloudPush();setInterval(()=>kharidCloudPull(false),7000)}catch(err){console.error(err);toast('Lagring feilet. Prøv å laste siden på nytt')}})();
+(async()=>{try{db=await openDB();shopping=JSON.parse(localStorage.getItem('visual-shopping-list')||'{}');if(localStorage.getItem(KHARID_CLOUD_DIRTY_KEY)==='1'){await kharidCloudPush()}else{await kharidCloudPull(true)}const added=await seedCatalog();await ensureGenericCategories();await refresh();$('tileSize').dispatchEvent(new Event('change'));if(added)toast(added+' norske varer ble lagt til');if(added)await kharidCloudPush();setInterval(()=>kharidCloudPull(false),7000)}catch(err){console.error(err);toast('Lagring feил. Try refreshing the page')}})();
 </script>
 </body></html>
