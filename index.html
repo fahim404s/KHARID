@@ -211,13 +211,14 @@ const DB_NAME='visual-shopping-db', STORE='items', MAX_ITEMS=500;
 // KHARID cloud sync - Supabase shared household data
 const KHARID_SUPABASE_URL='https://dfivfpjkkorttvrbvakv.supabase.co';
 const KHARID_SUPABASE_KEY='sb_publishable_aigjB8eyynLBU4z9kFuKdg_PCzDutp7';
+// Publishable API key is sent only in apikey; it is not a JWT.
 const KHARID_CLOUD_TABLE='kharid_shared';
 const KHARID_SHARED_ID='family';
 const KHARID_CLOUD_DIRTY_KEY='kharid-cloud-pending-v1';
 let kharidCloudPulling=false, kharidCloudLastAt='', kharidCloudTimer=null, kharidCloudPushing=false, kharidCloudRevision=0;
 async function kharidCloudRequest(method, body=null, query=''){
  const response=await fetch(KHARID_SUPABASE_URL+'/rest/v1/'+KHARID_CLOUD_TABLE+query,{
-  method,headers:{'apikey':KHARID_SUPABASE_KEY,'Authorization':'Bearer '+KHARID_SUPABASE_KEY,
+  method,headers:{'apikey':KHARID_SUPABASE_KEY,
    'Content-Type':'application/json','Prefer':method==='POST'?'resolution=merge-duplicates,return=minimal':'return=representation'},
   ...(body?{body:JSON.stringify(body)}:{})
  });
@@ -238,7 +239,7 @@ async function kharidCloudPush(){
   const badge=$('cloudStatus');if(badge)badge.textContent=kharidCloudRevision===revisionAtStart?'ذخیره آنلاین شد':'در حال ذخیره تغییرات جدید…';
  }catch(err){
   console.error('KHARID cloud save:',err);
-  const badge=$('cloudStatus');if(badge)badge.textContent='ذخیره آنلاین ناموفق؛ تغییرات در این دستگاه محفوظ است';
+  const badge=$('cloudStatus');if(badge)badge.textContent='ذخیره آنلاین ناموفق: '+String(err.message||err).slice(0,110)+'؛ اطلاعات فعلاً محلی است';
  }finally{kharidCloudPushing=false}
 }
 function kharidCloudSchedule(){
@@ -272,7 +273,7 @@ async function kharidCloudPull(force=false){
    }
   }
   const badge=$('cloudStatus');if(badge)badge.textContent='همگام‌سازی آنلاین فعال';
- }catch(err){console.warn('KHARID cloud load:',err);const badge=$('cloudStatus');if(badge)badge.textContent='اتصال Supabase ناموفق؛ اطلاعات محلی محفوظ است'}
+ }catch(err){console.warn('KHARID cloud load:',err);const badge=$('cloudStatus');if(badge)badge.textContent='اتصال Supabase ناموفق: '+String(err.message||err).slice(0,110)+'؛ اطلاعات محلی محفوظ است'}
  finally{kharidCloudPulling=false}
  if(initializeEmptyCloud)await kharidCloudPush();
 }
